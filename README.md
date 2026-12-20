@@ -103,3 +103,5 @@ Key messages in `plaintext[4:14]`:
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+The bundled icons and logos in `custom_components/b509z2_ble/brand/` (used natively by Home Assistant 2026.3+) are sourced from [home-assistant/brands](https://github.com/home-assistant/brands/tree/master/core_integrations/tuya). Tuya is a trademark of its respective owner.
