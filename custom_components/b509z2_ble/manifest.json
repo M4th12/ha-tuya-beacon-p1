@@ -1,0 +1,11 @@
+{
+  "domain": "b509z2_ble",
+  "name": "Tuya Beacon P1 (B509Z2)",
+  "after_dependencies": ["bluetooth"],
+  "codeowners": ["@M4th12"],
+  "config_flow": true,
+  "documentation": "https://github.com/M4th12/ha-tuya-beacon-p1",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/M4th12/ha-tuya-beacon-p1/issues",
+  "version": "0.7.0"
+}
