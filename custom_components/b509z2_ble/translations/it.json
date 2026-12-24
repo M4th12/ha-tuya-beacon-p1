@@ -7,15 +7,13 @@
           "name": "Nome",
           "mac": "Indirizzo MAC Bluetooth della lampadina (es. AA:BB:CC:DD:EE:FF)",
           "beacon_key": "Chiave Beacon di 16 caratteri",
-          "adapter": "Indice dell'adattatore Bluetooth (0 = hci0)",
-          "next_counter": "Contatore iniziale a 24 bit (opzionale, lascia 0 per auto-resync)"
+          "adapter": "Indice dell'adattatore Bluetooth (0 = hci0)"
         }
       }
     },
     "error": {
       "invalid_mac": "L'indirizzo MAC deve contenere 6 byte (12 cifre esadecimali).",
       "invalid_key": "La chiave Beacon deve contenere esattamente 16 caratteri ASCII.",
-      "invalid_counter": "Il contatore deve essere compreso tra 0 e 16777215.",
       "invalid_adapter": "L'indice dell'adattatore deve essere maggiore o uguale a 0.",
       "invalid_input": "Controlla i valori inseriti."
     },

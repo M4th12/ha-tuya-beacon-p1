@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 import logging
 import time
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -66,8 +67,9 @@ class B509Z2Device:
 
     hass: HomeAssistant
     entry: ConfigEntry
-    store: Store[dict[str, int]]
+    store: Store[dict[str, Any]]
     counter: int
+    light_state: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         self._lock = asyncio.Lock()
@@ -395,11 +397,25 @@ class B509Z2Device:
         if not self._lock.locked():
             self.hass.async_create_task(self._async_persist_counter(update_entry=True))
 
+    def _storage_payload(self) -> dict[str, Any]:
+        """Build the JSON payload persisted in Home Assistant storage."""
+        payload: dict[str, Any] = {"next_counter": self.counter}
+        if self.light_state is not None:
+            payload["light_state"] = self.light_state
+        return payload
+
+    async def async_save_light_state(self, state: dict[str, Any]) -> None:
+        """Persist the last known light state alongside the rolling counter."""
+        self.light_state = state
+        if self._unloaded:
+            return
+        await self.store.async_save(self._storage_payload())
+
     async def _async_persist_counter(self, *, update_entry: bool = False) -> None:
         """Persist the current next_counter to storage (and optionally entry.data)."""
         if self._unloaded:
             return
-        await self.store.async_save({"next_counter": self.counter})
+        await self.store.async_save(self._storage_payload())
         if update_entry:
             data = {**self.entry.data, CONF_PREFIX: self._prefix, CONF_COUNTER: self.counter}
             if self._mac_bytes is not None:
@@ -552,10 +568,12 @@ class B509Z2Device:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Tuya Beacon P1 from a config entry."""
     hass.data.setdefault(DOMAIN, {})
-    store = Store[dict[str, int]](hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
+    store = Store[dict[str, Any]](hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
     saved = await store.async_load() or {}
     counter = int(saved.get("next_counter", entry.data[CONF_COUNTER]))
-    device = B509Z2Device(hass, entry, store, counter)
+    raw_light_state = saved.get("light_state")
+    light_state = raw_light_state if isinstance(raw_light_state, dict) else None
+    device = B509Z2Device(hass, entry, store, counter, light_state=light_state)
     device.start_listening()
     hass.data[DOMAIN][entry.entry_id] = device
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

@@ -30,9 +30,6 @@ def _validate(data: dict) -> str | None:
     try:
         if len(data[CONF_KEY].encode("ascii")) != 16:
             return "invalid_key"
-        counter_raw = str(data.get(CONF_COUNTER, DEFAULT_COUNTER)).strip() or "0"
-        if not 0 <= int(counter_raw, 0) <= 0xFFFFFF:
-            return "invalid_counter"
         if int(data[CONF_ADAPTER]) < 0:
             return "invalid_adapter"
     except (UnicodeEncodeError, ValueError):
@@ -58,12 +55,11 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 await self.async_set_unique_id(unique_id)
                 self._abort_if_unique_id_configured()
                 title = user_input.pop(CONF_NAME)
-                counter_raw = str(user_input.get(CONF_COUNTER, DEFAULT_COUNTER)).strip() or "0"
                 entry_data = {
                     CONF_MAC: mac_str,
                     CONF_KEY: user_input[CONF_KEY],
                     CONF_PREFIX: prefix,
-                    CONF_COUNTER: int(counter_raw, 0),
+                    CONF_COUNTER: DEFAULT_COUNTER,
                     CONF_ADAPTER: int(user_input[CONF_ADAPTER]),
                 }
                 return self.async_create_entry(title=title, data=entry_data)
@@ -74,7 +70,6 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_MAC): str,
                 vol.Required(CONF_KEY): str,
                 vol.Optional(CONF_ADAPTER, default=DEFAULT_ADAPTER): vol.Coerce(int),
-                vol.Optional(CONF_COUNTER, default=str(DEFAULT_COUNTER)): str,
             }
         )
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)

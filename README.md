@@ -9,7 +9,7 @@ Unlike standard Tuya BLE devices (supported by `ha_tuya_ble`), Tuya Beacon P1 bu
 - **Full RGB + CCT light (`COLOR_TEMP` + `HS`)**: power, white brightness (`10–1000`), white color temperature (`2000–6500 K`), and HSV color (`DP 11` + `work_mode` `DP 2`).
 - **Countdown timer (`number`)**: `DP 7` (`0–86400` seconds).
 - **Connectivity sensor (`binary_sensor`)**: tracks the bulb's periodic encrypted `0xD007` heartbeat (~20–25 s interval, 55 s timeout checked every 5 s) so you know when mains power is lost.
-- **Physical switch state sync & state restore**: restores the last known light state across Home Assistant restarts (`RestoreEntity`), and updates the light automatically when reachability changes — marks the light `off` when the bulb goes unreachable and `on` when it comes back online (matching bulbs that power on after mains is restored). No false `on` is triggered on the first heartbeat after Home Assistant startup.
+- **Physical switch state sync & persistent state restore**: persists the last known power state, color mode, brightness, color temperature, and HS color across off states and Home Assistant restarts (with `RestoreEntity` fallback on initial upgrade), and updates the light automatically when reachability changes — marks the light `off` when the bulb goes unreachable and `on` when it comes back online (matching bulbs that power on after mains is restored). No false `on` is triggered on the first heartbeat after Home Assistant startup.
 - **Automatic counter resync (`SnReplyResp`)**: listens passively for encrypted `0xD007` `SnReplyResp` packets from the bulb and automatically updates the rolling 24-bit counter (and retries once) after power loss or accidental Tuya app usage.
 - **Blackout recovery button (`button`)**: sends a P1 ping (`0x03`), waits for `SnReplyResp` to resync the 24-bit counter, and turns the bulb on (`0x07`).
 - **Fast BlueZ transmission**: uses BlueZ Management extended advertising with explicit `100–120 ms` intervals (`MGMT_ADV_PARAM_INTERVALS`) and `0.5 s` burst duration (with automatic fallback to `1.6 s` on older kernels/controllers).
@@ -51,7 +51,8 @@ Go to **Settings → Devices & services → Add integration** and search for **T
 | **MAC address** | Bulb Bluetooth MAC address (e.g. `AA:BB:CC:DD:EE:FF`) — used automatically to derive the advertised local name (`Base64(MAC)[:8]`) and header byte (`CRC-8(MAC)`) |
 | **Beacon key** | 16-character ASCII Tuya Beacon key for the device/home (never share it publicly!) |
 | **Adapter** | Linux Bluetooth adapter index (`0` = `hci0`) |
-| **Initial counter** | Optional (default `0` — auto-resyncs via `SnReplyResp` on first ping/command) |
+
+> The rolling 24-bit counter starts at `0` and automatically resynchronizes from the bulb's `SnReplyResp` on the first ping or command.
 
 > **Upgrading from v0.4–v0.6:** Existing entries without `mac` automatically learn and persist the bulb's MAC address from the first authenticated `0xD007` heartbeat packet (~15–25 s after startup).
 

@@ -52,29 +52,50 @@ class B509Z2Light(LightEntity, RestoreEntity):
         self._unsub_dp: Callable[[], None] | None = None
         self._unsub_conn: Callable[[], None] | None = None
 
+    def _apply_saved_attributes(self, attrs: dict[str, Any]) -> None:
+        """Restore color mode, brightness, Kelvin, and HS color from a saved dict."""
+        if (brightness := attrs.get("brightness")) is not None:
+            self._brightness = max(0, min(255, int(brightness)))
+        if (kelvin := attrs.get("color_temp_kelvin")) is not None:
+            self._color_temp_kelvin = max(MIN_KELVIN, min(MAX_KELVIN, int(kelvin)))
+        if (
+            isinstance(hs_color := attrs.get("hs_color"), (list, tuple))
+            and len(hs_color) == 2
+        ):
+            self._hs_color = (
+                float(hs_color[0]) % 360.0,
+                max(0.0, min(100.0, float(hs_color[1]))),
+            )
+        color_mode = attrs.get("color_mode")
+        if color_mode == ColorMode.HS:
+            self._color_mode = ColorMode.HS
+        elif color_mode == ColorMode.COLOR_TEMP:
+            self._color_mode = ColorMode.COLOR_TEMP
+
+    def _save_state(self) -> None:
+        """Persist light state so the last color/mode survives off states and restarts."""
+        self.hass.async_create_task(
+            self._device.async_save_light_state(
+                {
+                    "is_on": self._is_on,
+                    "color_mode": str(self._color_mode),
+                    "brightness": self._brightness,
+                    "color_temp_kelvin": self._color_temp_kelvin,
+                    "hs_color": list(self._hs_color),
+                }
+            )
+        )
+
     async def async_added_to_hass(self) -> None:
         """Restore last state and subscribe to DP upload and reachability updates."""
         await super().async_added_to_hass()
-        if (last_state := await self.async_get_last_state()) is not None:
+        if (saved := self._device.light_state) is not None:
+            if isinstance(saved.get("is_on"), bool):
+                self._is_on = saved["is_on"]
+            self._apply_saved_attributes(saved)
+        elif (last_state := await self.async_get_last_state()) is not None:
             self._is_on = last_state.state == STATE_ON
-            attrs = last_state.attributes
-            if (brightness := attrs.get("brightness")) is not None:
-                self._brightness = max(0, min(255, int(brightness)))
-            if (kelvin := attrs.get("color_temp_kelvin")) is not None:
-                self._color_temp_kelvin = max(MIN_KELVIN, min(MAX_KELVIN, int(kelvin)))
-            if (
-                isinstance(hs_color := attrs.get("hs_color"), (list, tuple))
-                and len(hs_color) == 2
-            ):
-                self._hs_color = (
-                    float(hs_color[0]) % 360.0,
-                    max(0.0, min(100.0, float(hs_color[1]))),
-                )
-            color_mode = attrs.get("color_mode")
-            if color_mode == ColorMode.HS:
-                self._color_mode = ColorMode.HS
-            elif color_mode == ColorMode.COLOR_TEMP:
-                self._color_mode = ColorMode.COLOR_TEMP
+            self._apply_saved_attributes(dict(last_state.attributes))
         self._unsub_dp = self._device.add_dp_listener(self._handle_dp_update)
         self._unsub_conn = self._device.add_connectivity_listener(
             self._handle_connectivity_change
@@ -100,6 +121,7 @@ class B509Z2Light(LightEntity, RestoreEntity):
             "Updating light state to %s based on bulb reachability",
             "on" if online else "off",
         )
+        self._save_state()
         self.async_write_ha_state()
 
     @callback
@@ -136,6 +158,7 @@ class B509Z2Light(LightEntity, RestoreEntity):
             updated = True
         if updated:
             self._attr_assumed_state = False
+            self._save_state()
             self.async_write_ha_state()
 
     @property
@@ -206,10 +229,12 @@ class B509Z2Light(LightEntity, RestoreEntity):
                 await self._device.async_send("brightness", b_value)
 
         self._is_on = True
+        self._save_state()
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn off the light."""
         await self._device.async_send("off")
         self._is_on = False
+        self._save_state()
         self.async_write_ha_state()
