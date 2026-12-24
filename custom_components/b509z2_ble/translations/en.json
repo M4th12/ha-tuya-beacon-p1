@@ -1,0 +1,43 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Enter the bulb Bluetooth MAC address and its 16-character Tuya Beacon key. The advertised local name, header CRC-8, and rolling 24-bit counter are derived/synchronized automatically.",
+        "data": {
+          "name": "Name",
+          "mac": "Bulb Bluetooth MAC address (e.g. AA:BB:CC:DD:EE:FF)",
+          "beacon_key": "16-character Beacon key",
+          "adapter": "Bluetooth adapter index (0 = hci0)",
+          "next_counter": "Initial 24-bit counter (optional, leave 0 for auto-resync)"
+        }
+      }
+    },
+    "error": {
+      "invalid_mac": "The MAC address must contain 6 bytes (12 hexadecimal digits).",
+      "invalid_key": "The Beacon key must contain exactly 16 ASCII characters.",
+      "invalid_counter": "The counter must be between 0 and 16777215.",
+      "invalid_adapter": "The adapter index must be zero or greater.",
+      "invalid_input": "Check the entered values."
+    },
+    "abort": {
+      "already_configured": "This Tuya Beacon P1 device is already configured."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "connectivity": {
+        "name": "Connectivity"
+      }
+    },
+    "button": {
+      "recover_after_power_loss": {
+        "name": "Resynchronize and turn on after power loss"
+      }
+    },
+    "number": {
+      "countdown": {
+        "name": "Switch-off timer"
+      }
+    }
+  }
+}

@@ -28,7 +28,7 @@ class B509Z2OnlineSensor(BinarySensorEntity):
     """Reflect whether a verified 0xD007 heartbeat arrived recently."""
 
     _attr_has_entity_name = True
-    _attr_name = "Raggiungibile"
+    _attr_translation_key = "connectivity"
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
 
     def __init__(self, entry: ConfigEntry, device: B509Z2Device) -> None:

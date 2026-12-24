@@ -22,5 +22,22 @@
     "abort": {
       "already_configured": "This Tuya Beacon P1 device is already configured."
     }
+  },
+  "entity": {
+    "binary_sensor": {
+      "connectivity": {
+        "name": "Connectivity"
+      }
+    },
+    "button": {
+      "recover_after_power_loss": {
+        "name": "Resynchronize and turn on after power loss"
+      }
+    },
+    "number": {
+      "countdown": {
+        "name": "Switch-off timer"
+      }
+    }
   }
 }

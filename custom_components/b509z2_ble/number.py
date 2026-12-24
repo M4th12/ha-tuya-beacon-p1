@@ -26,7 +26,7 @@ class B509Z2CountdownNumber(NumberEntity):
     """Countdown timer (Tuya DP 7, 0..86400 seconds)."""
 
     _attr_has_entity_name = True
-    _attr_name = "Timer spegnimento"
+    _attr_translation_key = "countdown"
     _attr_icon = "mdi:timer-outline"
     _attr_mode = NumberMode.BOX
     _attr_native_min_value = 0

@@ -24,7 +24,7 @@ class B509Z2RecoveryButton(ButtonEntity):
 
     entity_description = ButtonEntityDescription(
         key="recover_after_power_loss",
-        name="Risincronizza e accendi dopo blackout",
+        translation_key="recover_after_power_loss",
         icon="mdi:sync-alert",
     )
     _attr_has_entity_name = True
