@@ -8,8 +8,10 @@ from typing import Any
 
 from homeassistant.components.light import ColorMode, LightEntity
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import STATE_ON
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import B509Z2Device
 from .const import DOMAIN
@@ -27,7 +29,7 @@ async def async_setup_entry(
     async_add_entities([B509Z2Light(entry, device)])
 
 
-class B509Z2Light(LightEntity):
+class B509Z2Light(LightEntity, RestoreEntity):
     """B509Z2 RGB+CCT light controlled by Tuya Beacon P1 advertisements."""
 
     _attr_has_entity_name = True
@@ -51,7 +53,28 @@ class B509Z2Light(LightEntity):
         self._unsub_conn: Callable[[], None] | None = None
 
     async def async_added_to_hass(self) -> None:
-        """Subscribe to DP upload updates and reachability transitions."""
+        """Restore last state and subscribe to DP upload and reachability updates."""
+        await super().async_added_to_hass()
+        if (last_state := await self.async_get_last_state()) is not None:
+            self._is_on = last_state.state == STATE_ON
+            attrs = last_state.attributes
+            if (brightness := attrs.get("brightness")) is not None:
+                self._brightness = max(0, min(255, int(brightness)))
+            if (kelvin := attrs.get("color_temp_kelvin")) is not None:
+                self._color_temp_kelvin = max(MIN_KELVIN, min(MAX_KELVIN, int(kelvin)))
+            if (
+                isinstance(hs_color := attrs.get("hs_color"), (list, tuple))
+                and len(hs_color) == 2
+            ):
+                self._hs_color = (
+                    float(hs_color[0]) % 360.0,
+                    max(0.0, min(100.0, float(hs_color[1]))),
+                )
+            color_mode = attrs.get("color_mode")
+            if color_mode == ColorMode.HS:
+                self._color_mode = ColorMode.HS
+            elif color_mode == ColorMode.COLOR_TEMP:
+                self._color_mode = ColorMode.COLOR_TEMP
         self._unsub_dp = self._device.add_dp_listener(self._handle_dp_update)
         self._unsub_conn = self._device.add_connectivity_listener(
             self._handle_connectivity_change

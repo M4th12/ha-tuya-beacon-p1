@@ -55,7 +55,7 @@ except ImportError:  # pragma: no cover - optional fallback if bluetooth compone
     bluetooth = None  # type: ignore[assignment]
 
 PLATFORMS = ["binary_sensor", "button", "light", "number"]
-_CHECK_INTERVAL = timedelta(seconds=15)
+_CHECK_INTERVAL = timedelta(seconds=5)
 _DUPLICATE_REPLY_WINDOW_SECONDS = 3.0
 _LOGGER = logging.getLogger(__name__)
 
