@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import timedelta
 import logging
 import time
 
@@ -12,6 +13,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 
 from .const import (
@@ -53,6 +55,7 @@ except ImportError:  # pragma: no cover - optional fallback if bluetooth compone
     bluetooth = None  # type: ignore[assignment]
 
 PLATFORMS = ["binary_sensor", "button", "light", "number"]
+_CHECK_INTERVAL = timedelta(seconds=15)
 _DUPLICATE_REPLY_WINDOW_SECONDS = 3.0
 _LOGGER = logging.getLogger(__name__)
 
@@ -103,11 +106,15 @@ class B509Z2Device:
         self._last_app_tx_key: tuple[int, int, int, bytes] | None = None
         self._last_app_tx_time = 0.0
         self._last_heartbeat: float | None = None
+        self._started_at: float | None = None
+        self._online_state: bool | None = None
         self._dp_listeners: list[Callable[[int, int, bytes], None]] = []
         self._heartbeat_listeners: list[Callable[[], None]] = []
+        self._connectivity_listeners: list[Callable[[bool], None]] = []
         self._reply_event = asyncio.Event()
         self._unsub_ble: Callable[[], None] | None = None
         self._unsub_app_ble: Callable[[], None] | None = None
+        self._unsub_hb_timer: Callable[[], None] | None = None
         self._unloaded = False
 
     @property
@@ -147,6 +154,45 @@ class B509Z2Device:
 
         return _remove
 
+    def add_connectivity_listener(
+        self, listener: Callable[[bool], None]
+    ) -> Callable[[], None]:
+        """Register a listener invoked on confirmed online/offline transitions."""
+        self._connectivity_listeners.append(listener)
+
+        def _remove() -> None:
+            if listener in self._connectivity_listeners:
+                self._connectivity_listeners.remove(listener)
+
+        return _remove
+
+    @callback
+    def _notify_connectivity(self, online: bool) -> None:
+        """Notify listeners of a confirmed reachability transition."""
+        for listener in list(self._connectivity_listeners):
+            listener(online)
+
+    @callback
+    def _check_connectivity(self, *_args: object) -> None:
+        """Detect heartbeat timeouts and emit confirmed connectivity transitions."""
+        if self._unloaded:
+            return
+        now = time.monotonic()
+        if self._last_heartbeat is None:
+            if (
+                self._started_at is not None
+                and (now - self._started_at) >= HEARTBEAT_TIMEOUT_SECONDS
+                and self._online_state is not False
+            ):
+                self._online_state = False
+                self._notify_connectivity(False)
+            return
+
+        current = (now - self._last_heartbeat) < HEARTBEAT_TIMEOUT_SECONDS
+        if current != self._online_state:
+            self._online_state = current
+            self._notify_connectivity(current)
+
     def _register_app_tx_listener(self) -> None:
         """Register optional passive listener for Tuya app TX debug decoding."""
         if bluetooth is None or self._adv_name is None or self._unsub_app_ble is not None:
@@ -175,6 +221,10 @@ class B509Z2Device:
                 BluetoothCallbackMatcher(manufacturer_id=TUYA_BEACON_P1_COMPANY_ID),
                 BluetoothScanningMode.PASSIVE,
             )
+            self._started_at = time.monotonic()
+            self._unsub_hb_timer = async_track_time_interval(
+                self.hass, self._check_connectivity, _CHECK_INTERVAL
+            )
             self._register_app_tx_listener()
             _LOGGER.debug(
                 "Listening passively for Tuya Beacon P1 0x%04x replies (mac_crc=0x%02x)",
@@ -190,6 +240,9 @@ class B509Z2Device:
     def stop_listening(self) -> None:
         """Unregister passive BLE scan callbacks."""
         self._unloaded = True
+        if self._unsub_hb_timer is not None:
+            self._unsub_hb_timer()
+            self._unsub_hb_timer = None
         if self._unsub_ble is not None:
             self._unsub_ble()
             self._unsub_ble = None
@@ -265,8 +318,12 @@ class B509Z2Device:
 
         now = time.monotonic()
         self._last_heartbeat = now
+        previous_online = self._online_state
+        self._online_state = True
         for hb_listener in list(self._heartbeat_listeners):
             hb_listener()
+        if previous_online is False:
+            self._notify_connectivity(True)
         kind = parsed["kind"]
 
         if kind == "dp_upload":

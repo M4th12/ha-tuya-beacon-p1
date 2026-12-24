@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import timedelta
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
@@ -12,12 +11,9 @@ from homeassistant.components.binary_sensor import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.event import async_track_time_interval
 
 from . import B509Z2Device
 from .const import DOMAIN
-
-_CHECK_INTERVAL = timedelta(seconds=15)
 
 
 async def async_setup_entry(
@@ -41,7 +37,7 @@ class B509Z2OnlineSensor(BinarySensorEntity):
         self._attr_device_info = device.device_info
         self._last_state: bool | None = None
         self._unsub_hb: Callable[[], None] | None = None
-        self._unsub_timer: Callable[[], None] | None = None
+        self._unsub_conn: Callable[[], None] | None = None
 
     @property
     def is_on(self) -> bool:
@@ -49,21 +45,19 @@ class B509Z2OnlineSensor(BinarySensorEntity):
         return self._device.is_online
 
     async def async_added_to_hass(self) -> None:
-        """Subscribe to heartbeat notifications and periodic timeout checks."""
+        """Subscribe to heartbeat and connectivity notifications."""
         self._last_state = self._device.is_online
         self._unsub_hb = self._device.add_heartbeat_listener(self._refresh)
-        self._unsub_timer = async_track_time_interval(
-            self.hass, self._refresh, _CHECK_INTERVAL
-        )
+        self._unsub_conn = self._device.add_connectivity_listener(self._refresh)
 
     async def async_will_remove_from_hass(self) -> None:
         """Clean up callbacks."""
         if self._unsub_hb is not None:
             self._unsub_hb()
             self._unsub_hb = None
-        if self._unsub_timer is not None:
-            self._unsub_timer()
-            self._unsub_timer = None
+        if self._unsub_conn is not None:
+            self._unsub_conn()
+            self._unsub_conn = None
 
     @callback
     def _refresh(self, *_args: object) -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import logging
 from typing import Any
 
 from homeassistant.components.light import ColorMode, LightEntity
@@ -15,6 +16,7 @@ from .const import DOMAIN
 
 MIN_KELVIN = 2000
 MAX_KELVIN = 6500
+_LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
@@ -46,16 +48,36 @@ class B509Z2Light(LightEntity):
         self._color_temp_kelvin = MAX_KELVIN
         self._hs_color: tuple[float, float] = (0.0, 100.0)
         self._unsub_dp: Callable[[], None] | None = None
+        self._unsub_conn: Callable[[], None] | None = None
 
     async def async_added_to_hass(self) -> None:
-        """Subscribe to real DP upload updates from the bulb."""
+        """Subscribe to DP upload updates and reachability transitions."""
         self._unsub_dp = self._device.add_dp_listener(self._handle_dp_update)
+        self._unsub_conn = self._device.add_connectivity_listener(
+            self._handle_connectivity_change
+        )
 
     async def async_will_remove_from_hass(self) -> None:
-        """Unsubscribe from DP upload updates."""
+        """Unsubscribe from DP upload and connectivity updates."""
         if self._unsub_dp is not None:
             self._unsub_dp()
             self._unsub_dp = None
+        if self._unsub_conn is not None:
+            self._unsub_conn()
+            self._unsub_conn = None
+
+    @callback
+    def _handle_connectivity_change(self, online: bool) -> None:
+        """Update assumed light state when the bulb goes offline or returns online."""
+        if self._is_on == online:
+            return
+        self._is_on = online
+        self._attr_assumed_state = True
+        _LOGGER.info(
+            "Updating light state to %s based on bulb reachability",
+            "on" if online else "off",
+        )
+        self.async_write_ha_state()
 
     @callback
     def _handle_dp_update(self, dp_id: int, dp_type: int, dp_data: bytes) -> None:
