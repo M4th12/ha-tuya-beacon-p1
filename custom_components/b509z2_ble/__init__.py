@@ -25,10 +25,13 @@ from .const import (
     CONF_MAC,
     CONF_PREFIX,
     DEFAULT_SECONDS,
+    DELAYED_REPLY_WAIT_SECONDS,
     DOMAIN,
     HEARTBEAT_TIMEOUT_SECONDS,
     PING_WAIT_SECONDS,
     REPLY_WAIT_SECONDS,
+    RESYNC_REPLY_WAIT_SECONDS,
+    SILENT_PING_WAIT_SECONDS,
     STORAGE_VERSION,
 )
 from .protocol import (
@@ -110,6 +113,7 @@ class B509Z2Device:
         self._last_heartbeat: float | None = None
         self._started_at: float | None = None
         self._online_state: bool | None = None
+        self._needs_resync = True
         self._dp_listeners: list[Callable[[int, int, bytes], None]] = []
         self._heartbeat_listeners: list[Callable[[], None]] = []
         self._connectivity_listeners: list[Callable[[bool], None]] = []
@@ -325,7 +329,10 @@ class B509Z2Device:
         for hb_listener in list(self._heartbeat_listeners):
             hb_listener()
         if previous_online is False:
+            self._needs_resync = True
             self._notify_connectivity(True)
+            if not self._lock.locked():
+                self.hass.async_create_task(self.async_sync_counter())
         kind = parsed["kind"]
 
         if kind == "dp_upload":
@@ -464,6 +471,37 @@ class B509Z2Device:
             return self._reply_seq != before_seq
         return self._reply_seq != before_seq
 
+    async def async_sync_counter(self) -> None:
+        """Silently ping the bulb (0x03) after power returns to pre-sync the counter."""
+        async with self._lock:
+            if self._unloaded or not self._needs_resync:
+                return
+            bootstrap_prefix = "03" + self._prefix[2:]
+            resynced = False
+            try:
+                ping_seq = self._reply_seq
+                self._reply_event.clear()
+                ping_counter = self.counter
+                await self._async_transmit_frame(
+                    bootstrap_prefix, ping_counter, "bootstrap", None, BOOTSTRAP_SECONDS
+                )
+                if await self._async_wait_for_reply(ping_seq, SILENT_PING_WAIT_SECONDS):
+                    resynced = True
+                    self._needs_resync = False
+                    _LOGGER.info(
+                        "Silent reconnect ping resynced next_counter to 0x%06x",
+                        self.counter,
+                    )
+                else:
+                    self.counter = (ping_counter + 1) & 0xFFFFFF
+                    _LOGGER.debug(
+                        "No SnReplyResp after silent reconnect ping; keeping resync pending"
+                    )
+            except (HomeAssistantError, OSError, RuntimeError, ValueError) as error:
+                _LOGGER.debug("Silent reconnect ping failed: %s", error)
+                return
+            await self._async_persist_counter(update_entry=resynced)
+
     async def async_send(
         self, command: str, value: int | tuple[int, int, int] | None = None
     ) -> None:
@@ -477,8 +515,15 @@ class B509Z2Device:
                 await self._async_transmit_frame(
                     self._prefix, sent_counter, command, value, DEFAULT_SECONDS
                 )
-                if self._reply_seq != before_seq and self.counter != sent_counter:
+                wait_timeout = (
+                    RESYNC_REPLY_WAIT_SECONDS
+                    if self._needs_resync
+                    else DELAYED_REPLY_WAIT_SECONDS
+                )
+                got_reply = await self._async_wait_for_reply(before_seq, wait_timeout)
+                if got_reply and self.counter != sent_counter:
                     resynced = True
+                    self._needs_resync = False
                     retry_seq = self._reply_seq
                     self._reply_event.clear()
                     retry_counter = self.counter
@@ -493,6 +538,7 @@ class B509Z2Device:
                     if self._reply_seq == retry_seq or self.counter == retry_counter:
                         self.counter = (retry_counter + 1) & 0xFFFFFF
                 else:
+                    self._needs_resync = False
                     self.counter = (sent_counter + 1) & 0xFFFFFF
             except HomeAssistantError:
                 raise
@@ -557,6 +603,8 @@ class B509Z2Device:
             except (OSError, RuntimeError, ValueError) as error:
                 raise HomeAssistantError(f"Tuya P1 recovery frame was not sent: {error}") from error
 
+            if resynced:
+                self._needs_resync = False
             _LOGGER.info(
                 "Tuya P1 blackout recovery completed (resynced=%s, next_counter=0x%06x)",
                 resynced,
